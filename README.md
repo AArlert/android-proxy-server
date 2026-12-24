@@ -19,6 +19,8 @@ An independent, minimal, open-source, and ad-free HTTP/SOCKS5 proxy server for A
 - SOCKS5 TCP `CONNECT` on port `1080` by default
 - Independent HTTP and SOCKS5 switches and configurable ports
 - Listens on local network interfaces for LAN clients
+- Optionally restricts both proxies to listed client IPv4 addresses and CIDR networks
+- Refreshes addresses and checks active listeners after Wi-Fi changes, with automatic recovery on failure
 - Rejects connections originating from the phone itself to prevent recursive proxy loops
 - Uses Android's current default network, including another active VPN
 - Runs as a user-controlled foreground service
@@ -57,7 +59,7 @@ While either proxy listener is running, the foreground service holds a partial w
 
 ## Build And Release
 
-Pushing to `master` runs tests and uploads Debug/Release APKs as temporary GitHub Actions artifacts. Pushing a `v*` tag that exactly matches `versionName` creates or updates a GitHub Release and attaches the signed Release APK.
+Pushing to `master` runs tests and uploads Debug APKs (plus signed Release APKs when signing secrets are configured) as temporary GitHub Actions artifacts. Pushing a `v*` tag that exactly matches `versionName` creates or updates a GitHub Release and attaches the signed Release APK.
 
 Release builds use a fixed signing certificate stored in repository Actions Secrets. Before publication, the workflow verifies the APK signature and confirms that its certificate matches the configured release keystore.
 

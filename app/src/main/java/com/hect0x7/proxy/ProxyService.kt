@@ -13,32 +13,28 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.hect0x7.proxy.core.ProxyConfig
 import com.hect0x7.proxy.core.ProxyServerController
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class ProxyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val controller = ProxyServerController()
-    private val settingsRequests = Channel<SettingsRequest>(Channel.CONFLATED)
+    private val requests = ProxyRequests()
     private val transferRate = MutableStateFlow(TransferRate())
-    private val requestLock = Any()
-    private var latestStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
-    private var sessionLog = emptyList<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -46,23 +42,7 @@ class ProxyService : Service() {
         scope.launch {
             combine(controller.stats, controller.config, transferRate) { stats, config, rate ->
                 Triple(stats, config, rate)
-            }.collect { (stats, config, rate) ->
-                    mutableRuntime.value = RuntimeSnapshot(
-                        running = stats.running,
-                        httpRunning = stats.running && config?.httpEnabled == true,
-                        socksRunning = stats.running && config?.socksEnabled == true,
-                        bytesReceived = stats.receivedBytes,
-                        bytesSent = stats.sentBytes,
-                        receiveBytesPerSecond = rate.received,
-                        sendBytesPerSecond = rate.sent,
-                        activeConnections = stats.activeConnections,
-                        totalConnections = stats.totalConnections,
-                        lastError = stats.lastError,
-                        log = sessionLog,
-                    )
-                    stats.lastError?.takeIf { error -> sessionLog.lastOrNull()?.endsWith(error) != true }
-                        ?.let { appendLog("Error: $it") }
-            }
+            }.collect { (stats, config, rate) -> session.publish(stats, config, rate) }
         }
         scope.launch {
             var previousReceived = 0L
@@ -87,51 +67,49 @@ class ProxyService : Service() {
             }
         }
         scope.launch {
-            for (request in settingsRequests) reconcile(request)
+            requests.pending.collect { request -> reconcile(request) }
+        }
+        scope.launch {
+            wifiChanges()
+                .catch { session.appendLog("Wi-Fi monitoring unavailable") }
+                .collect { requests.wifiChanged() }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val settings = ProxyPreferences(this).read()
         startForeground(NOTIFICATION_ID, buildNotification(settings))
-        synchronized(requestLock) {
-            latestStartId = startId
-            settingsRequests.trySend(SettingsRequest(startId, settings))
-        }
+        requests.submit(startId, settings)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        settingsRequests.close()
-        scope.cancel()
-        runBlocking(Dispatchers.IO) { controller.stop() }
-        releaseWakeLock()
-        mutableRuntime.value = mutableRuntime.value.copy(
-            running = false,
-            httpRunning = false,
-            socksRunning = false,
-            receiveBytesPerSecond = 0,
-            sendBytesPerSecond = 0,
-            activeConnections = 0,
-            log = sessionLog,
-        )
-        super.onDestroy()
+        try {
+            runBlocking(Dispatchers.IO) {
+                // Unregister callbacks and drain publishers before clearing the shared UI state.
+                scope.coroutineContext.job.cancelAndJoin()
+                controller.stop()
+            }
+        } finally {
+            releaseWakeLock()
+            session.clear()
+            super.onDestroy()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private suspend fun reconcile(request: SettingsRequest) {
+        if (!requests.isCurrent(request)) return
         val settings = request.settings
-        if (!settings.httpEnabled && !settings.socksEnabled) {
-            if (controller.config.value != null) {
-                controller.stop()
-                appendLog("Stopped: HTTP and SOCKS are disabled")
-            }
+        if (!settings.enabled) {
+            controller.stop()
             releaseWakeLock()
-            val stopped = synchronized(requestLock) {
-                request.startId == latestStartId && stopSelfResult(request.startId)
+            transferRate.value = TransferRate()
+            session.clear()
+            if (requests.isCurrent(request) && stopSelfResult(request.startId)) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
             }
-            if (stopped) stopForeground(STOP_FOREGROUND_REMOVE)
             return
         }
 
@@ -140,22 +118,30 @@ class ProxyService : Service() {
             httpPort = settings.httpPort,
             socksEnabled = settings.socksEnabled,
             socksPort = settings.socksPort,
+            clientAllowlist = settings.clientAllowlist,
         )
-        runCatching { controller.reconfigure(config) }
-            .onSuccess {
-                acquireWakeLock()
-                val listeners = buildList {
-                    if (config.httpEnabled) add("HTTP:${config.httpPort}")
-                    if (config.socksEnabled) add("SOCKS:${config.socksPort}")
-                }.joinToString("  ")
-                appendLog("Verified listening on $listeners")
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, buildNotification(settings))
-            }
-            .onFailure { error ->
-                releaseWakeLock()
-                appendLog("Error: ${error.message ?: error.javaClass.simpleName}")
-            }
+        try {
+            controller.reconfigure(config, verifyListeners = request.networkRevision > 0)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The controller publishes the failure to the session. A new request supersedes this retry.
+            releaseWakeLock()
+            if (requests.isCurrent(request)) scope.launch { requests.retry(request) }
+            return
+        }
+        if (!requests.isCurrent(request)) return
+        acquireWakeLock()
+        val listeners = buildList {
+            if (config.httpEnabled) add("HTTP:${config.httpPort}")
+            if (config.socksEnabled) add("SOCKS:${config.socksPort}")
+        }.joinToString("  ")
+        val reason = when {
+            request.attempt > 0 -> "Recovered"
+            request.networkRevision > 0 -> "Wi-Fi · Verified"
+            else -> "Verified listening on"
+        }
+        session.appendLog("$reason $listeners")
     }
 
     private fun acquireWakeLock() {
@@ -173,12 +159,6 @@ class ProxyService : Service() {
 
     private fun ratePerSecond(byteDelta: Long, elapsedMillis: Long): Long =
         byteDelta.coerceAtLeast(0) * 1_000L / elapsedMillis
-
-    private fun appendLog(message: String) {
-        val line = "${LocalTime.now().format(TIME_FORMAT)}  $message"
-        sessionLog = (sessionLog + line).takeLast(MAX_LOG_LINES)
-        mutableRuntime.value = mutableRuntime.value.copy(log = sessionLog)
-    }
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java)
@@ -218,24 +198,12 @@ class ProxyService : Service() {
     companion object {
         private const val CHANNEL_ID = "proxy_service"
         private const val NOTIFICATION_ID = 71
-        private const val MAX_LOG_LINES = 40
         private const val TRANSFER_RATE_INTERVAL_MILLIS = 1_000L
-        private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss")
-        private val mutableRuntime = MutableStateFlow(RuntimeSnapshot())
-        val runtime: StateFlow<RuntimeSnapshot> = mutableRuntime.asStateFlow()
+        private val session = ProxySession()
+        val runtime: StateFlow<RuntimeSnapshot> = session.runtime
 
         fun applySettings(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, ProxyService::class.java))
         }
     }
 }
-
-private data class SettingsRequest(
-    val startId: Int,
-    val settings: ProxySettings,
-)
-
-private data class TransferRate(
-    val received: Long = 0,
-    val sent: Long = 0,
-)

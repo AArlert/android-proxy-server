@@ -10,7 +10,7 @@ The app contains no advertising, analytics, telemetry, crash reporting, remote c
 
 ## Local Data
 
-HTTP/SOCKS5 switches and port settings are stored in Android private app storage. Traffic statistics, connection counts, and session logs remain in memory and are cleared when the service stops. Android backup is disabled so app settings are not copied to cloud backup.
+The app stores proxy switches, ports, the allowlist switch and its IPv4 rules in private app storage. Disabling the allowlist keeps its rules for later editing. Traffic statistics, connection counts, and session logs remain in memory and are cleared when the service stops. Android backup is disabled so app settings are not copied to cloud backup.
 
 ## Network Behavior
 
@@ -19,7 +19,9 @@ When a proxy is enabled, the app forwards client requests to their requested des
 ## Permissions
 
 - `INTERNET`: listen on proxy ports and create outbound connections
-- `ACCESS_NETWORK_STATE`: display available local network addresses
+- `ACCESS_NETWORK_STATE` lets the app observe Wi-Fi link changes, refresh displayed addresses and check the proxy listeners. The app does not save network names or a history of connections.
+- `WAKE_LOCK` keeps the CPU available while the proxy is running.
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` lets you request the system exemption for screen-off use.
 - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE`: keep a user-enabled proxy service running
 - `POST_NOTIFICATIONS`: display the foreground-service notification
 

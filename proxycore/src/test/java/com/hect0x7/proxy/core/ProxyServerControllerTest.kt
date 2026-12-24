@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -44,6 +45,47 @@ class ProxyServerControllerTest {
       assertContains(error.message.orEmpty(), "SOCKS port ${occupiedSocket.localPort}")
       assertContains(error.message.orEmpty(), "already in use")
       assertEquals(null, controller.config.value)
+    }
+  }
+
+  @Test
+  fun networkVerificationPreservesHealthyListenersEvenWhenAllClientsAreDenied() = runBlocking {
+    val config = ServerSocket(0).use { http ->
+      ServerSocket(0).use { socks ->
+        ProxyConfig(true, http.localPort, true, socks.localPort, ClientAllowlist.DENY_ALL)
+      }
+    }
+    val controller = ProxyServerController()
+    try {
+      controller.start(config)
+      controller.reconfigure(config.copy(), verifyListeners = true)
+      assertSame(config, controller.config.value)
+      assertTrue(controller.stats.value.running)
+      assertEquals(0, controller.stats.value.totalConnections)
+      assertEquals(null, controller.stats.value.lastError)
+      val restricted = config.copy(clientAllowlist = ClientAllowlist.parse("192.0.2.14"))
+      controller.reconfigure(restricted)
+      assertEquals(restricted, controller.config.value)
+    } finally {
+      controller.stop()
+    }
+  }
+
+  @Test
+  fun networkRecoveryCanRebindAfterPortBecomesAvailable() = runBlocking {
+    val controller = ProxyServerController()
+    try {
+      val config = ServerSocket(0).use { occupied ->
+        val requested = ProxyConfig(true, occupied.localPort, false)
+        assertFailsWith<IllegalStateException> { controller.start(requested) }
+        requested
+      }
+      controller.reconfigure(config, verifyListeners = true)
+      assertEquals(config, controller.config.value)
+      assertTrue(controller.stats.value.running)
+      assertEquals(null, controller.stats.value.lastError)
+    } finally {
+      controller.stop()
     }
   }
 

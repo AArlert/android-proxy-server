@@ -9,11 +9,19 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var preferences: ProxyPreferences
@@ -23,13 +31,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         preferences = ProxyPreferences(this)
         settings = preferences.read()
         addresses = localIpv4Addresses()
         refreshBatteryOptimizationState()
         requestRuntimePermissions()
 
-        if (settings.httpEnabled || settings.socksEnabled) {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                wifiChanges()
+                    .catch { /* onResume still refreshes addresses if callbacks are unavailable. */ }
+                    .collect { addresses = localIpv4Addresses() }
+            }
+        }
+
+        if (settings.enabled) {
             ProxyService.applySettings(this)
         }
 
@@ -56,9 +73,10 @@ class MainActivity : ComponentActivity() {
 
     private fun updateSettings(updated: ProxySettings) {
         if (updated == settings) return
+        val needsServiceUpdate = settings.enabled || updated.enabled
         settings = updated
         preferences.write(updated)
-        ProxyService.applySettings(this)
+        if (needsServiceUpdate) ProxyService.applySettings(this)
     }
 
     private fun refreshBatteryOptimizationState() {

@@ -20,13 +20,13 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-internal class ProxyRuntime(private val stats: StatsTracker) {
+internal class ProxyRuntime(private val stats: StatsTracker, private val config: ProxyConfig) {
   private val channels: ChannelGroup = DefaultChannelGroup(GlobalEventExecutor.INSTANCE, true)
   private val healthProbes = ConcurrentHashMap<Int, CompletableFuture<Unit>>()
   private var bossGroup: EventLoopGroup? = null
   private var workerGroup: EventLoopGroup? = null
 
-  suspend fun start(config: ProxyConfig) {
+  suspend fun start() {
     val boss = MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory())
     val worker = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
     bossGroup = boss
@@ -47,10 +47,16 @@ internal class ProxyRuntime(private val stats: StatsTracker) {
 
   suspend fun stop() {
     channels.close().awaitCompletion()
-    bossGroup?.shutdownGracefully()?.awaitCompletion()
-    workerGroup?.shutdownGracefully()?.awaitCompletion()
+    // All channels are closed. No quiet period is needed before re-binding on a new network.
+    bossGroup?.shutdownGracefully(0, 2, TimeUnit.SECONDS)?.awaitCompletion()
+    workerGroup?.shutdownGracefully(0, 2, TimeUnit.SECONDS)?.awaitCompletion()
     bossGroup = null
     workerGroup = null
+  }
+
+  fun verifyListeners() {
+    if (config.httpEnabled) verifyListener("HTTP", config.httpPort)
+    if (config.socksEnabled) verifyListener("SOCKS", config.socksPort)
   }
 
   private suspend fun bind(
@@ -77,6 +83,11 @@ internal class ProxyRuntime(private val stats: StatsTracker) {
                     }
                     if (isSelfConnection(channel.localAddress(), channel.remoteAddress())) {
                       stats.localLoopBlocked()
+                      channel.close()
+                      return
+                    }
+                    // Both protocols share this gate. Only our registered loopback probe skips it.
+                    if (config.clientAllowlist?.allows(channel.remoteAddress()?.address) == false) {
                       channel.close()
                       return
                     }

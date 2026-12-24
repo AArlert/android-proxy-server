@@ -10,7 +10,7 @@ Android Proxy Server 只提供用户主动启用的本机 HTTP 和 SOCKS5 代理
 
 ## 本地数据
 
-HTTP/SOCKS5 开关和端口设置保存在 Android 私有应用存储中。流量统计、连接计数和会话日志只保存在内存中，并在服务停止后清除。应用已禁用 Android 备份，避免设置被复制到云端备份。
+代理开关、端口、白名单开关和 IPv4 规则保存在 Android 私有应用存储中。关闭白名单后仍会保留规则，便于下次编辑。流量统计、连接计数和会话日志只保存在内存中，并在服务停止后清除。应用已禁用 Android 备份，避免设置被复制到云端备份。
 
 ## 网络行为
 
@@ -19,7 +19,9 @@ HTTP/SOCKS5 开关和端口设置保存在 Android 私有应用存储中。流�
 ## 权限
 
 - `INTERNET`：监听代理端口并建立出站连接
-- `ACCESS_NETWORK_STATE`：显示可用的本机网络地址
+- `ACCESS_NETWORK_STATE` 用于监听 Wi-Fi 连接变化、刷新地址并检查代理监听器。应用不保存网络名称或连接历史。
+- `WAKE_LOCK` 用于在代理运行时保持 CPU 可用。
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 允许用户为熄屏运行申请系统电池优化豁免。
 - `FOREGROUND_SERVICE` 和 `FOREGROUND_SERVICE_SPECIAL_USE`：保持用户主动启用的代理服务运行
 - `POST_NOTIFICATIONS`：显示前台服务通知
 

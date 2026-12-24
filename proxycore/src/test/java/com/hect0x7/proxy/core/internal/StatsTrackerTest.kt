@@ -19,6 +19,24 @@ class StatsTrackerTest {
   }
 
   @Test
+  fun stopDropsTrafficErrorsAndConnectionCounts() {
+    val tracker = StatsTracker()
+    val initial = tracker.stats.value
+    tracker.running()
+    tracker.connectionOpened()
+    tracker.recordError(IllegalStateException("Connection failed"))
+    val payload = Unpooled.wrappedBuffer(byteArrayOf(1, 2))
+    try {
+      tracker.sent(payload)
+      tracker.received(payload)
+    } finally {
+      payload.release()
+    }
+    tracker.stopped()
+    assertEquals(initial, tracker.stats.value)
+  }
+
+  @Test
   fun startingNewSessionClearsPreviousCounters() {
     val tracker = StatsTracker()
     val payload = Unpooled.wrappedBuffer(byteArrayOf(1, 2, 3, 4))

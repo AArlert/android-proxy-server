@@ -27,10 +27,21 @@ public class ProxyServerController {
         startLocked(config)
       }
 
-  /** Replaces the active listener configuration. */
-  public suspend fun reconfigure(config: ProxyConfig): Unit =
+  /** On a network change, keep healthy wildcard listeners and repair failed ones under the same lock. */
+  public suspend fun reconfigure(config: ProxyConfig, verifyListeners: Boolean = false): Unit =
       lifecycleMutex.withLock {
-        if (runtime != null && mutableConfig.value == config) return@withLock
+        val current = runtime
+        if (current != null && mutableConfig.value == config) {
+          if (!verifyListeners) return@withLock
+          try {
+            current.verifyListeners()
+            return@withLock
+          } catch (_: java.io.IOException) {
+            // The loopback probe could not bind a local socket.
+          } catch (_: IllegalStateException) {
+            // A listener failed its acceptance probe. Replace the entire configuration below.
+          }
+        }
         stopLocked()
         startLocked(config)
       }
@@ -39,10 +50,10 @@ public class ProxyServerController {
   public suspend fun stop(): Unit = lifecycleMutex.withLock { stopLocked() }
 
   private suspend fun startLocked(config: ProxyConfig) {
-    val nextRuntime = ProxyRuntime(statsTracker)
+    val nextRuntime = ProxyRuntime(statsTracker, config)
     statsTracker.starting()
     try {
-      nextRuntime.start(config)
+      nextRuntime.start()
       runtime = nextRuntime
       mutableConfig.value = config
       statsTracker.running()
@@ -55,11 +66,11 @@ public class ProxyServerController {
   }
 
   private suspend fun stopLocked() {
-    val runningRuntime = runtime ?: return
+    val runningRuntime = runtime
     runtime = null
     mutableConfig.value = null
     try {
-      runningRuntime.stop()
+      runningRuntime?.stop()
     } finally {
       statsTracker.stopped()
     }

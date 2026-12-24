@@ -13,31 +13,22 @@ internal class StatsTracker {
     const val LOCAL_LOOP_MESSAGE = "Blocked a connection from this device to prevent a proxy loop"
   }
 
-  private val mutableStats =
-      MutableStateFlow(
-          ProxyStats(
-              running = false,
-              activeConnections = 0,
-              totalConnections = 0,
-              sentBytes = 0,
-              receivedBytes = 0,
-              lastError = null,
-          )
+  private val emptyStats =
+      ProxyStats(
+          running = false,
+          activeConnections = 0,
+          totalConnections = 0,
+          sentBytes = 0,
+          receivedBytes = 0,
+          lastError = null,
       )
+  private val mutableStats = MutableStateFlow(emptyStats)
 
   val stats: StateFlow<ProxyStats> = mutableStats.asStateFlow()
 
-  fun starting() =
-      mutableStats.update {
-        it.copy(
-            running = false,
-            activeConnections = 0,
-            totalConnections = 0,
-            sentBytes = 0,
-            receivedBytes = 0,
-            lastError = null,
-        )
-      }
+  fun starting() {
+    mutableStats.value = emptyStats
+  }
 
   fun running() = mutableStats.update { it.copy(running = true, lastError = null) }
 
@@ -46,7 +37,9 @@ internal class StatsTracker {
         if (it.lastError == LOCAL_LOOP_MESSAGE) it else it.copy(lastError = LOCAL_LOOP_MESSAGE)
       }
 
-  fun stopped() = mutableStats.update { it.copy(running = false, activeConnections = 0) }
+  fun stopped() {
+    mutableStats.value = emptyStats
+  }
 
   fun failed(error: Throwable) =
       mutableStats.update {

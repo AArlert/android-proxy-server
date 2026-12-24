@@ -19,6 +19,8 @@
 - SOCKS5 TCP `CONNECT`，默认端口 `1080`
 - HTTP 与 SOCKS5 可独立启停和修改端口
 - 监听本机网络接口，供局域网设备连接
+- 可用同一份客户端 IPv4 地址和 CIDR 网段白名单限制两个代理
+- Wi-Fi 变化后自动刷新地址并检查已启用的监听器，失败时自动恢复
 - 拒绝来自手机自身的连接，防止递归代理回环
 - 使用 Android 当前默认网络出口，包括另一款已连接的 VPN
 - 通过用户主动控制的前台服务保持运行
@@ -57,7 +59,7 @@
 
 ## 构建与发布
 
-推送到 `master` 后，GitHub Actions 会运行测试，并把 Debug/Release APK 上传为临时 Artifact。推送与 `versionName` 完全一致的 `v*` 标签后，工作流会创建或更新 GitHub Release，并附加已签名的 Release APK。
+推送到 `master` 后，GitHub Actions 会运行测试，并把 Debug APK（以及配置了签名密钥时的已签名 Release APK）上传为临时 Artifact。推送与 `versionName` 完全一致的 `v*` 标签后，工作流会创建或更新 GitHub Release，并附加已签名的 Release APK。
 
 Release 使用仓库 Actions Secrets 中保存的固定签名证书。发布前，工作流会验证 APK 签名，并确认 APK 证书与配置的发布 keystore 一致。
 

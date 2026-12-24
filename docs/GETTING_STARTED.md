@@ -51,6 +51,18 @@ Authentication: none
 
 Replace `192.168.1.2` with the address shown by the app.
 
+## Limit access to specific clients
+
+Before starting the proxy, open **Access → Client allowlist → Edit** and turn on **Restrict HTTP and SOCKS5**. Enter one client IPv4 address or CIDR network per line. For example, `192.0.2.14` allows one device address and `198.51.100.0/24` allows a subnet. Replace the examples with the actual addresses of your clients. Use the network address for a subnet. The prefix `/0` in `0.0.0.0/0` allows every IPv4 client.
+
+Tap **Save** to apply the rules to both protocols. Changes to the active policy disconnect existing clients. Turning off the allowlist retains your rules. The app blocks all clients if enabled rules become unreadable or empty.
+
+## Changing Wi-Fi networks
+
+The app refreshes the displayed addresses and checks enabled ports after Wi-Fi changes. Healthy listeners stay open. If a listener fails its check, the app reopens the enabled ports and retries failed starts after 1, 3 and 10 seconds. Switching both proxies off cancels recovery and clears session logs, errors and counters.
+
+If the phone gets a new address, update the proxy address on the client. Reconnect interrupted sessions and check the client address against the allowlist. The same rules apply on every network, so only use trusted networks.
+
 ## Command-Line Test
 
 On Windows PowerShell, use `curl.exe` rather than the `curl` alias.

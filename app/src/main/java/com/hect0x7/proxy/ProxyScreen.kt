@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,7 +64,11 @@ fun ProxyScreen(
     var editing by remember { mutableStateOf<ProxyKind?>(null) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            ),
+        ) {
             TopBar(runtime.running)
             ProxyStatusBar(settings, runtime)
             Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -79,6 +89,9 @@ fun ProxyScreen(
                     onEdit = { editing = ProxyKind.SOCKS },
                     onToggle = { onSettingsChanged(settings.copy(socksEnabled = it)) },
                 )
+
+                SectionTitle("Access")
+                ClientAllowlistRow(settings, onSettingsChanged)
 
                 SectionTitle("Proxy Details")
                 DetailRow(
@@ -137,7 +150,7 @@ fun ProxyScreen(
 
 @Composable
 private fun ProxyStatusBar(settings: ProxySettings, runtime: RuntimeSnapshot) {
-    val requested = settings.httpEnabled || settings.socksEnabled
+    val requested = settings.enabled
     val healthy = runtime.running && (runtime.httpRunning || runtime.socksRunning)
     val failed = requested && runtime.lastError != null
     val statusColor = when {
@@ -213,11 +226,13 @@ private fun BatteryOptimizationRow(
 @Composable
 private fun TopBar(running: Boolean) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF008577)).padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxWidth().background(Color(0xFF008577))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .heightIn(min = 64.dp).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Every Proxy",
+            text = stringResource(R.string.app_name),
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,

@@ -10,6 +10,8 @@ Security fixes are applied to the latest version on the `master` branch. Older A
 
 Android Proxy Server is designed for a trusted local network. HTTP and SOCKS5 services do not implement authentication and listen on all local interfaces when enabled.
 
+The optional **Client allowlist** checks the source IPv4 address before HTTP or SOCKS5 negotiation. It is off by default. Saving a changed access policy closes existing sessions. Enabled filters with invalid stored rules block all clients. The filter applies to every interface, including after Wi-Fi changes. Different devices can reuse an allowed address on another network or after a DHCP lease change.
+
 - Do not expose proxy ports directly to the internet.
 - Do not enable the server on untrusted public Wi-Fi or hotspot networks.
 - Use Android firewall or network-isolation controls when clients on the local network are not trusted.

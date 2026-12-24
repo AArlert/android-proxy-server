@@ -6,6 +6,7 @@ public data class ProxyConfig(
     public val httpPort: Int = 8080,
     public val socksEnabled: Boolean,
     public val socksPort: Int = 1080,
+    public val clientAllowlist: ClientAllowlist? = null,
 ) {
   init {
     require(httpPort in 1..65535) { "httpPort must be between 1 and 65535" }

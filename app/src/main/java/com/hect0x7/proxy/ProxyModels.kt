@@ -1,6 +1,7 @@
 package com.hect0x7.proxy
 
 import android.content.Context
+import com.hect0x7.proxy.core.ClientAllowlist
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Collections
@@ -10,7 +11,17 @@ data class ProxySettings(
     val httpPort: Int = 8080,
     val socksEnabled: Boolean = false,
     val socksPort: Int = 1080,
-)
+    val allowlistEnabled: Boolean = false,
+    val allowlistRules: String = "",
+) {
+    val enabled: Boolean get() = httpEnabled || socksEnabled
+
+    val clientAllowlist: ClientAllowlist? = if (!allowlistEnabled) null else try {
+        ClientAllowlist.parse(allowlistRules)
+    } catch (_: IllegalArgumentException) {
+        ClientAllowlist.DENY_ALL
+    }
+}
 
 data class RuntimeSnapshot(
     val running: Boolean = false,
@@ -34,6 +45,8 @@ class ProxyPreferences(context: Context) {
         httpPort = preferences.getInt(KEY_HTTP_PORT, 8080),
         socksEnabled = preferences.getBoolean(KEY_SOCKS_ENABLED, false),
         socksPort = preferences.getInt(KEY_SOCKS_PORT, 1080),
+        allowlistEnabled = preferences.getBoolean(KEY_ALLOWLIST_ENABLED, false),
+        allowlistRules = preferences.getString(KEY_ALLOWLIST_RULES, "").orEmpty(),
     )
 
     fun write(settings: ProxySettings) {
@@ -42,6 +55,8 @@ class ProxyPreferences(context: Context) {
             .putInt(KEY_HTTP_PORT, settings.httpPort)
             .putBoolean(KEY_SOCKS_ENABLED, settings.socksEnabled)
             .putInt(KEY_SOCKS_PORT, settings.socksPort)
+            .putBoolean(KEY_ALLOWLIST_ENABLED, settings.allowlistEnabled)
+            .putString(KEY_ALLOWLIST_RULES, settings.allowlistRules)
             .apply()
     }
 
@@ -51,6 +66,8 @@ class ProxyPreferences(context: Context) {
         const val KEY_HTTP_PORT = "http_port"
         const val KEY_SOCKS_ENABLED = "socks_enabled"
         const val KEY_SOCKS_PORT = "socks_port"
+        const val KEY_ALLOWLIST_ENABLED = "allowlist_enabled"
+        const val KEY_ALLOWLIST_RULES = "allowlist_rules"
     }
 }
 
